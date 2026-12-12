@@ -16,3 +16,7 @@ dependency-reduced-pom.xml
 README.html
 .idea
 *.iml
+
+.env
+nexus-settings.xml
+*.kubeconfig

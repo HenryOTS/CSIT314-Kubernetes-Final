@@ -5,19 +5,29 @@ metadata:
 spec:
   replicas: 1
   selector:
-    matchLabels: { app: jenkins }
+    matchLabels:
+      app: jenkins
   template:
     metadata:
-      labels: { app: jenkins }
+      labels:
+        app: jenkins
     spec:
+      securityContext:
+        runAsUser: 0
       containers:
         - name: jenkins
-          image: jenkins/jenkins:lts-jdk17
+          image: jenkins/jenkins:lts-jdk21
           ports:
-            - { containerPort: 8080 }
-            - { containerPort: 50000 }
+            - containerPort: 8080
+            - containerPort: 50000
+          env:
+            - name: JAVA_OPTS
+              value: "-Xms128m -Xmx512m"
           volumeMounts:
-            - { name: jenkins-home, mountPath: /var/jenkins_home }
+            - name: jenkins-home
+              mountPath: /var/jenkins_home
       volumes:
         - name: jenkins-home
-          emptyDir: {}
+          hostPath:
+            path: /mnt/jenkins-data
+            type: DirectoryOrCreate

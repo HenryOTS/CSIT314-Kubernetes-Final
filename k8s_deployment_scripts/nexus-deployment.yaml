@@ -4,20 +4,30 @@ metadata:
   name: nexus
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
-    matchLabels: { app: nexus }
+    matchLabels:
+      app: nexus
   template:
     metadata:
-      labels: { app: nexus }
+      labels:
+        app: nexus
     spec:
       containers:
         - name: nexus
           image: sonatype/nexus3:latest
-          # 8081 serves the Nexus UI/API (Maven hosted repo included); 8082 is the
-          # dedicated Docker hosted repository connector that Jenkins pushes images to.
-          ports: [{ containerPort: 8081 }, { containerPort: 8082 }]
+          ports:
+            - containerPort: 8081
+            - containerPort: 8082
+          env:
+            - name: INSTALL4J_ADD_VM_PARAMS
+              value: "-Xms512m -Xmx768m -XX:MaxDirectMemorySize=512m"
           volumeMounts:
-            - { name: nexus-data, mountPath: /nexus-data }
+            - name: nexus-data
+              mountPath: /nexus-data
       volumes:
         - name: nexus-data
-          emptyDir: {}
+          hostPath:
+            path: /mnt/nexus-data
+            type: DirectoryOrCreate
