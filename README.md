@@ -1,189 +1,251 @@
-# Spring Boot Kubernetes and MySQL Example
+# CSIT 314 - Final Kubernetes Deployment
 
-This Spring Boot application exposes the original greeting endpoint and a small
-JDBC-backed messages API. It uses an in-memory H2 database for local development
-and switches to MySQL when the `kubernetes` Spring profile is active.
+**Student:** Henry Otero
 
-## API
+## Project Overview
 
-| Method | Path | Operation |
-| --- | --- | --- |
-| `GET` | `/` | Original greeting |
-| `GET` | `/api/messages` | List messages |
-| `GET` | `/api/messages/{id}` | Read one message |
-| `POST` | `/api/messages` | Create a message |
-| `PUT` | `/api/messages/{id}` | Update a message |
-| `DELETE` | `/api/messages/{id}` | Delete a message |
-| `GET` | `/actuator/health` | Application and database health |
+This project deploys Jenkins, Nexus, MySQL, and a Spring Boot web application inside a Minikube Kubernetes cluster. Jenkins retrieves source code from GitHub, builds and tests the Java application, generates a JAR file, and uploads it to Nexus. The Spring Boot application connects to MySQL to store and retrieve information.
 
-Example requests:
+## GitHub Repository
 
-```bash
-curl http://localhost:8080/
+https://github.com/HenryOTS/CSIT314-Kubernetes-Final
 
-curl -X POST http://localhost:8080/api/messages \
-  -H 'Content-Type: application/json' \
-  -d '{"content":"Hello from Kubernetes"}'
+## Technologies Used
 
-curl http://localhost:8080/api/messages
+- Java 17
+- Spring Boot
+- Maven
+- Git and GitHub
+- Docker Desktop
+- Minikube
+- Kubernetes
+- Jenkins
+- Sonatype Nexus
+- MySQL
+- Bash
 
-curl -X PUT http://localhost:8080/api/messages/1 \
-  -H 'Content-Type: application/json' \
-  -d '{"content":"Updated message"}'
+## Prerequisites
 
-curl -i -X DELETE http://localhost:8080/api/messages/1
-```
+Install Docker Desktop, Git, Minikube, and kubectl. Windows users should also use Git Bash to execute the deployment script.
 
-## Build and run locally
+Docker Desktop must be running before starting the project.
 
-Java 17 is required. The default profile uses H2 in MySQL compatibility mode,
-so no local database setup is required.
+## Project Setup
+
+Clone the repository:
 
 ```bash
-./mvnw clean package
-./mvnw spring-boot:run
+git clone https://github.com/HenryOTS/CSIT314-Kubernetes-Final.git
+cd CSIT314-Kubernetes-Final
 ```
 
-To run the packaged JAR instead:
+## Automatic Deployment
+
+Navigate to the Kubernetes scripts directory:
 
 ```bash
-java -jar target/spring-boot-complete-0.0.1-SNAPSHOT.jar
+cd k8s_deployment_scripts
+chmod +x deploy.sh
 ```
 
-## Build and run with the Kubernetes profile
-
-Spring profiles are selected when the application starts, not while the JAR is
-compiled. Build the same deployable JAR, then activate the `kubernetes` profile
-when starting it. The following example assumes that `mysql-service` is
-reachable from the environment where the application runs:
+On Windows using Git Bash:
 
 ```bash
-./mvnw clean package
-
-export SPRING_PROFILES_ACTIVE=kubernetes
-export SPRING_DATASOURCE_URL='jdbc:mysql://mysql-service:3306/myappdb?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC'
-export SPRING_DATASOURCE_USERNAME='myappuser'
-export SPRING_DATASOURCE_PASSWORD='replace-with-mysql-secret-MYSQL_PASSWORD-value'
-
-java -jar target/spring-boot-complete-0.0.1-SNAPSHOT.jar
+sed -i 's/\r$//' deploy.sh
+MSYS_NO_PATHCONV=1 ./deploy.sh
 ```
 
-For development, run the application directly through Maven with the same
-profile and datasource environment variables:
+On macOS or Linux:
 
 ```bash
-./mvnw spring-boot:run -Dspring-boot.run.profiles=kubernetes
+./deploy.sh
 ```
 
-Do not use `-Pkubernetes`: that syntax selects a Maven build profile, while
-`kubernetes` in this project is a Spring runtime profile. In Kubernetes, the
-Deployment sets `SPRING_PROFILES_ACTIVE=kubernetes` and reads the database
-credentials from a Secret, as shown below.
+The script starts Minikube, builds the webapp container image, loads the image into Minikube, applies the Kubernetes manifests, and verifies the deployments, ConfigMaps, services, and persistent storage.
 
-## Run locally against MySQL
+The script is configured to allocate 4 CPU cores and 12 GB of memory. Adjust the memory allocation if using a computer with less available RAM.
 
-Create the `myappdb` database and an application user, then override the
-standard Spring datasource variables:
+## Container Images
+
+| Application | Image |
+|---|---|
+| Jenkins | jenkins/jenkins:lts-jdk21 |
+| Nexus | sonatype/nexus3:latest |
+| MySQL | mysql:8.4 |
+| Spring Boot | final-webapp:1.0 |
+
+## Manual Deployment Instructions
+
+Run the following commands from the k8s_deployment_scripts directory unless otherwise specified.
+
+Start Minikube:
 
 ```bash
-export SPRING_DATASOURCE_URL='jdbc:mysql://127.0.0.1:3306/myappdb?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC'
-export SPRING_DATASOURCE_USERNAME='myappuser'
-export SPRING_DATASOURCE_PASSWORD='replace-me'
-./mvnw spring-boot:run
+minikube start -p final-project --driver=docker --cpus=4 --memory=12288
+kubectl config use-context final-project
 ```
 
-`src/main/resources/schema.sql` creates the `messages` table on startup. For a
-larger production application, replace this simple initializer with a migration
-tool such as Flyway or Liquibase.
+### Task 1 - Jenkins Deployment
 
-## Kubernetes MySQL configuration
-
-Do not connect to a MySQL Pod IP because Pod addresses change. Connect through
-the MySQL Service name. If the application and MySQL are in the same namespace,
-`mysql-service` is sufficient. From another namespace, use
-`mysql-service.<namespace>.svc.cluster.local`.
-
-The `kubernetes` profile defaults to this URL:
-
-```text
-jdbc:mysql://mysql-service:3306/myappdb?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+```bash
+kubectl apply -f jenkins-deployment.yaml
+kubectl apply -f jenkins-service.yaml
+kubectl rollout status deployment/jenkins
+kubectl get pods
+kubectl get service jenkins
 ```
 
-`k8s_deployment_scripts/mysql-configmap.yaml` and `mysql-secret.yaml` already
-provision the database name (`MYSQL_DATABASE`), the application user
-(`MYSQL_USER`), and its password (`MYSQL_PASSWORD`). Apply those files, then
-have the webapp Deployment read the same ConfigMap/Secret instead of inventing
-new credentials:
+Access Jenkins:
 
-```yaml
-spec:
-  template:
-    spec:
-      containers:
-        - name: webapp
-          image: nexus:8082/spring-boot-complete:latest
-          ports:
-            - name: http
-              containerPort: 8080
-          env:
-            - name: MYSQL_DATABASE
-              valueFrom:
-                configMapKeyRef:
-                  name: mysql-config
-                  key: MYSQL_DATABASE
-            - name: SPRING_PROFILES_ACTIVE
-              value: kubernetes
-            - name: SPRING_DATASOURCE_URL
-              value: 'jdbc:mysql://mysql-service:3306/$(MYSQL_DATABASE)?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC'
-            - name: SPRING_DATASOURCE_USERNAME
-              valueFrom:
-                configMapKeyRef:
-                  name: mysql-config
-                  key: MYSQL_USER
-            - name: SPRING_DATASOURCE_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: mysql-secret
-                  key: MYSQL_PASSWORD
-          readinessProbe:
-            httpGet:
-              path: /actuator/health/readiness
-              port: http
-            initialDelaySeconds: 10
-            periodSeconds: 10
-          livenessProbe:
-            httpGet:
-              path: /actuator/health/liveness
-              port: http
-            initialDelaySeconds: 20
-            periodSeconds: 20
+```bash
+kubectl port-forward service/jenkins 8083:8080
 ```
 
-If MySQL is a sidecar in the same Pod rather than a separate Deployment, use
-`127.0.0.1` in `SPRING_DATASOURCE_URL`. A dedicated MySQL workload and Service
-is normally easier to scale and maintain.
+URL: http://localhost:8083
 
-Apply and verify the workloads (the ConfigMap and PVC must exist before the
-MySQL Deployment, which reads `mysql-config`/`mysql-secret` via `envFrom` and
-mounts `mysql-pvc`):
+Retrieve the initial administrator password:
+
+```bash
+kubectl exec deployment/jenkins -- cat /var/jenkins_home/secrets/initialAdminPassword
+```
+
+Install the suggested Jenkins plugins and complete the administrator setup.
+
+### Task 2 - Nexus Deployment
+
+Prepare persistent storage permissions:
+
+```bash
+minikube -p final-project ssh "sudo mkdir -p /mnt/nexus-data && sudo chown -R 200:200 /mnt/nexus-data"
+```
+
+Deploy Nexus:
+
+```bash
+kubectl apply -f nexus-deployment.yaml
+kubectl apply -f nexus-service.yaml
+kubectl rollout status deployment/nexus
+kubectl get pods
+kubectl get service nexus
+```
+
+Access Nexus:
+
+```bash
+kubectl port-forward service/nexus 8081:8081 8082:8082
+```
+
+URL: http://localhost:8081
+
+Retrieve the initial administrator password:
+
+```bash
+kubectl exec deployment/nexus -- cat /nexus-data/admin.password
+```
+
+Sign in as admin, change the initial password, and complete the Nexus setup. The existing maven-snapshots hosted repository is used to store the Spring Boot JAR.
+
+### Task 3 - MySQL Deployment
+
+Apply the PV, PVC, and ConfigMap described in Tasks 7, 8, and 4 before deploying MySQL.
+
+```bash
+kubectl apply -f mysql-deployment.yaml
+kubectl apply -f mysql-service.yaml
+kubectl rollout status deployment/mysql
+kubectl get pods
+kubectl get service mysql-service
+```
+
+The MySQL database stores application data using persistent storage.
+
+### Task 4 - MySQL ConfigMap
 
 ```bash
 kubectl apply -f mysql-configmap.yaml
-kubectl apply -f mysql-secret.yaml
-kubectl apply -f mysql-pvc.yaml
-kubectl apply -f mysql-deployment.yaml
-kubectl apply -f mysql-service.yaml
-kubectl apply -f webapp-deployment.yaml
-
-kubectl rollout status deployment/mysql
-kubectl rollout status deployment/webapp
-kubectl get pods,svc
-kubectl logs deployment/webapp
+kubectl get configmap
 ```
 
-From inside the cluster, confirm the database Service resolves before debugging
-the application:
+The ConfigMap provides the database name, username, and demonstration password.
+
+These credentials are intended only for this local classroom project. Production deployments should use Kubernetes Secrets for passwords.
+
+### Task 5 - Jenkins Pipeline
+
+Create a Jenkins credential with the following settings:
+
+- Kind: Username with password
+- Username: Nexus administrator username
+- Password: Nexus administrator password
+- ID: nexus-credentials
+
+Create a Pipeline job named Kubernetes-Final using Pipeline script from SCM.
+
+- SCM: Git
+- Repository: https://github.com/HenryOTS/CSIT314-Kubernetes-Final.git
+- Branch: */main
+- Script Path: Jenkinsfile
+
+The pipeline contains four stages:
+
+1. Checkout
+2. Build and Test
+3. Archive JAR
+4. Upload to Nexus
+
+The generated JAR is uploaded to:
+
+http://nexus:8081/repository/maven-snapshots/
+
+Click Build Now and verify that all four stages complete successfully. The uploaded artifact can be viewed in the Nexus maven-snapshots repository.
+
+### Task 6 - Webapp Deployment
+
+From the project root, build and load the container image:
 
 ```bash
-kubectl exec deployment/webapp -- getent hosts mysql-service
+docker build -t final-webapp:1.0 -f Dockerfile .
+minikube -p final-project image load final-webapp:1.0
+minikube -p final-project image ls
 ```
+
+Return to the Kubernetes scripts directory:
+
+```bash
+cd k8s_deployment_scripts
+kubectl apply -f webapp-deployment.yaml
+kubectl rollout status deployment/webapp
+kubectl get pods
+```
+
+The webapp connects to MySQL through mysql-service using the Kubernetes Spring Boot profile.
+
+Test the webapp:
+
+```bash
+kubectl port-forward deployment/webapp 8080:8080
+```
+
+In another terminal:
+
+```bash
+curl http://localhost:8080/
+curl http://localhost:8080/final
+curl http://localhost:8080/actuator/health
+```
+
+Windows PowerShell users should use curl.exe instead of curl.
+
+The webapp was built directly from the project source and loaded into Minikube. Jenkins separately publishes the compiled JAR to Nexus.
+
+### Task 7 - Persistent Volume
+
+```bash
+kubectl apply -f pv.yaml
+kubectl get pv
+```
+
+The Persistent Volume provides 5 GiB of local storage for MySQL.
+
+### Task 8 - Persistent Volume Claim
+
